@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EMDEK Pemupukan – Offline App</title>
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <style>
+    :root{--bg:#0b1220;--card:#121a2b;--muted:#6b7280;--text:#e5e7eb;--accent:#22c55e;--danger:#ef4444;}
+    html,body{height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial}
+    .container{max-width:1100px;margin:0 auto;padding:12px}
+    .row{display:flex;gap:12px;flex-wrap:wrap}
+    .col{flex:1 1 320px}
+    .card{background:var(--card);border-radius:16px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .title{font-weight:700;margin:0 0 8px 0}
+    .muted{color:var(--muted)}
+    .btn{background:#1f2937;color:#fff;border:1px solid #334155;padding:8px 12px;border-radius:10px;cursor:pointer}
+    .btn:hover{filter:brightness(1.1)}
+    .btn-acc{background:var(--accent);border-color:#16a34a}
+    .btn-danger{background:var(--danger);border-color:#b91c1c}
+    .input, select, textarea{background:#0f172a;color:#e5e7eb;border:1px solid #334155;border-radius:10px;padding:8px;width:100%}
+    label{font-size:.9rem;color:#cbd5e1}
+    .nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+    .nav button{background:#0f172a}
+    .nav .active{background:#1f2937;border-color:#4b5563}
+    .hidden{display:none}
+    .table-wrap{overflow:auto; -webkit-overflow-scrolling: touch;}
+    table{width:100%;border-collapse:collapse;table-layout:auto}
+    th,td{border-bottom:1px solid #293245;padding:8px;white-space:nowrap} /* NO WRAPTEXT */
+    th{text-align:left;color:#cbd5e1}
+    .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.75rem}
+    .b-ok{background:rgba(34,197,94,.15);border:1px solid rgba(34,197,94,.35)}
+    .b-pending{background:rgba(234,179,8,.12);border:1px solid rgba(234,179,8,.35)}
+    .b-err{background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.35)}
+    #map{height:460px;border-radius:16px}
+    .grid{display:grid;gap:10px}
+    .grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+    @media(max-width:768px){.grid-2,.grid-3{grid-template-columns:1fr}}
+    .hr{height:1px;background:#293245;margin:10px 0}
+    small.code{font-family:ui-monospace, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;color:#9ca3af}
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="nav" id="nav"></div>
+
+  <!-- DASHBOARD -->
+  <section id="view-dashboard" class="card">
+    <h2 class="title">Dashboard</h2>
+    <div class="row">
+      <div class="col card">
+        <div class="title">Statistik Hari Ini</div>
+        <div id="stat-today" class="muted">Memuat…</div>
+        <div class="hr"></div>
+        <div>
+          <button class="btn" id="btnExportXlsx">Export XLSX</button>
+          <button class="btn" id="btnSync">Sync Now</button>
+          <span id="syncIndicator" class="badge b-pending">—</span>
+        </div>
+      </div>
+      <div class="col card">
+        <div class="title">Peta Ringkas</div>
+        <div id="map"></div>
+        <div class="grid grid-3" style="margin-top:8px">
+          <button class="btn" id="btnStartTrack">Mulai Tracking</button>
+          <button class="btn" id="btnStopTrack">Stop Tracking</button>
+          <button class="btn" id="btnAddPlacemark">Placemark</button>
+        </div>
+        <small class="muted">Tracking bekerja real‑time di perangkat, data tersimpan lokal.</small>
+      </div>
+    </div>
+  </section>
+
+  <!-- PLANNING -->
+  <section id="view-planning" class="card hidden">
+    <h2 class="title">Perencanaan (Program Kerja & MRP)</h2>
+    <div class="grid grid-3">
+      <div>
+        <label>Blok</label>
+        <input id="pl-blok" class="input" placeholder="Contoh: X-66" />
+      </div>
+      <div>
+        <label>Tanggal</label>
+        <input id="pl-tanggal" class="input" type="date" />
+      </div>
+      <div>
+        <label>Dosis Target (kg/pokok)</label>
+        <input id="pl-dosis" class="input" type="number" step="0.01" />
+      </div>
+      <div>
+        <label>Luasan Target (Ha)</label>
+        <input id="pl-luas" class="input" type="number" step="0.01" />
+      </div>
+      <div>
+        <label>Tipe</label>
+        <select id="pl-tipe" class="input">
+          <option value="mekanis+manual">Mekanis + Manual</option>
+          <option value="mekanis">Mekanis</option>
+          <option value="manual">Manual</option>
+        </select>
+      </div>
+      <div>
+        <label>Catatan</label>
+        <input id="pl-note" class="input" />
+      </div>
+    </div>
+    <div style="margin-top:8px">
+      <button class="btn btn-acc" id="btnPlSave">Simpan Program</button>
+    </div>
+    <div class="hr"></div>
+    <div class="table-wrap">
+      <table id="tblProgram">
+        <thead><tr>
+          <th>Blok</th><th>Tanggal</th><th>Tipe</th><th>Dosis (kg/pokok)</th><th>Luas (Ha)</th><th>Catatan</th><th>Aksi</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <small class="muted">ID unik tersimpan di data, tidak ditampilkan pada tabel. Tampil pada Export & Sync.</small>
+  </section>
+
+  <!-- LOGISTICS -->
+  <section id="view-logistics" class="card hidden">
+    <h2 class="title">Logistik (BPB & Pemuatan)</h2>
+    <div class="grid grid-3">
+      <div>
+        <label>Program</label>
+        <select id="lg-program" class="input"></select>
+      </div>
+      <div>
+        <label>Jenis Pupuk</label>
+        <input id="lg-jenis" class="input" placeholder="NPK/Borate/…" />
+      </div>
+      <div>
+        <label>Jumlah Karung</label>
+        <input id="lg-karung" class="input" type="number" />
+      </div>
+      <div>
+        <label>Tujuan</label>
+        <select id="lg-tujuan" class="input"><option>EMDEK</option><option>MANUAL</option></select>
+      </div>
+      <div>
+        <label>Nomor BPB</label>
+        <input id="lg-bpb" class="input" />
+      </div>
+      <div>
+        <label>Tanggal</label>
+        <input id="lg-date" type="datetime-local" class="input" />
+      </div>
+    </div>
+    <div style="margin-top:8px"><button class="btn btn-acc" id="btnLgSave">Simpan</button></div>
+    <div class="hr"></div>
+    <div class="table-wrap">
+      <table id="tblLogistik"><thead><tr>
+        <th>Program</th><th>Jenis</th><th>Karung</th><th>Tujuan</th><th>No. BPB</th><th>Waktu</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- EXECUTION EMDEK -->
+  <section id="view-exec-emdek" class="card hidden">
+    <h2 class="title">Pelaksanaan – EMDEK</h2>
+    <div class="grid grid-3">
+      <div>
+        <label>Program</label>
+        <select id="ex-program" class="input"></select>
+      </div>
+      <div>
+        <label>Hopper Load (kg)</label>
+        <input id="ex-load" class="input" type="number" step="0.1" />
+      </div>
+      <div>
+        <label>RPM</label>
+        <input id="ex-rpm" class="input" type="number" />
+      </div>
+      <div>
+        <label>Valve</label>
+        <input id="ex-valve" class="input" />
+      </div>
+      <div>
+        <label>Catatan</label>
+        <input id="ex-note" class="input" />
+      </div>
+    </div>
+    <div style="margin-top:8px"><button class="btn btn-acc" id="btnExSave">Catat</button></div>
+    <div class="hr"></div>
+    <div class="table-wrap"><table id="tblExecEmdek"><thead><tr>
+      <th>Program</th><th>Load (kg)</th><th>RPM</th><th>Valve</th><th>Waktu</th><th>Catatan</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- EXECUTION MANUAL -->
+  <section id="view-exec-manual" class="card hidden">
+    <h2 class="title">Pelaksanaan – Manual</h2>
+    <div class="grid grid-3">
+      <div>
+        <label>Program</label>
+        <select id="mn-program" class="input"></select>
+      </div>
+      <div>
+        <label>Tenaga Kerja (pisahkan koma)</label>
+        <input id="mn-tenaga" class="input" placeholder="Nama1, Nama2, ..." />
+      </div>
+      <div>
+        <label>Until Karung</label>
+        <input id="mn-karung" class="input" type="number" />
+      </div>
+      <div class="grid grid-2">
+        <div>
+          <label>Mulai</label>
+          <input id="mn-start" type="datetime-local" class="input" />
+        </div>
+        <div>
+          <label>Selesai</label>
+          <input id="mn-end" type="datetime-local" class="input" />
+        </div>
+      </div>
+      <div>
+        <label>Catatan</label>
+        <input id="mn-note" class="input" />
+      </div>
+    </div>
+    <div style="margin-top:8px"><button class="btn btn-acc" id="btnMnSave">Catat</button></div>
+    <div class="hr"></div>
+    <div class="table-wrap"><table id="tblExecManual"><thead><tr>
+      <th>Program</th><th>TK</th><th>Karung</th><th>Mulai</th><th>Selesai</th><th>Catatan</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- QC -->
+  <section id="view-qc" class="card hidden">
+    <h2 class="title">QC – Paper Trap & IKP</h2>
+    <div class="grid grid-3">
+      <div>
+        <label>Program</label>
+        <select id="qc-program" class="input"></select>
+      </div>
+      <div>
+        <label>Paper Trap (gram)</label>
+        <input id="qc-berat" class="input" type="number" step="0.1" />
+      </div>
+      <div>
+        <label>Label Titik</label>
+        <input id="qc-label" class="input" placeholder="PT-1 / PT-2 …" />
+      </div>
+    </div>
+    <div style="margin-top:8px"><button class="btn btn-acc" id="btnQcSave">Simpan</button></div>
+    <div class="hr"></div>
+    <div class="table-wrap"><table id="tblQC"><thead><tr>
+      <th>Program</th><th>Label</th><th>Berat (g)</th><th>Waktu</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- MAP & LAYERS -->
+  <section id="view-map" class="card hidden">
+    <h2 class="title">Peta & Layer</h2>
+    <div class="grid grid-2">
+      <div class="card">
+        <div class="title">Upload Peta (GeoJSON/KML)</div>
+        <input type="file" id="fileMap" class="input" accept=".geojson,.json,.kml" />
+        <div style="margin-top:8px"><button class="btn" id="btnLoadMap">Muat ke Peta</button></div>
+        <small class="muted">Placemark bisa dibuat dengan klik tombol Placemark pada Dashboard dan klik lokasi di peta.</small>
+      </div>
+      <div class="card">
+        <div class="title">Layer Tersimpan</div>
+        <div class="table-wrap"><table id="tblLayers"><thead><tr>
+          <th>Nama</th><th>Tipe</th><th>Ditambahkan</th><th>Aksi</th>
+        </tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REPORTS -->
+  <section id="view-reports" class="card hidden">
+    <h2 class="title">Laporan & Statistik</h2>
+    <div class="row">
+      <div class="col card">
+        <div class="title">Ringkasan</div>
+        <div id="rep-summary" class="muted">Memuat…</div>
+      </div>
+      <div class="col card">
+        <div class="title">Detail Tabel</div>
+        <div class="table-wrap"><table id="tblReport"><thead><tr>
+          <th>Kategori</th><th>Jumlah</th>
+        </tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="card hidden">
+    <h2 class="title">Pengaturan</h2>
+    <div class="grid grid-3">
+      <div>
+        <label>Nama Perangkat</label>
+        <input id="st-device" class="input" placeholder="HP Operator 01" />
+      </div>
+      <div>
+        <label>Nama Pengguna</label>
+        <input id="st-user" class="input" placeholder="Operator/Asisten/…" />
+      </div>
+      <div>
+        <label>GAS Web App URL</label>
+        <input id="st-gas" class="input" placeholder="https://script.google.com/.../exec" />
+      </div>
+    </div>
+    <div style="margin-top:8px">
+      <button class="btn btn-acc" id="btnSaveSettings">Simpan Pengaturan</button>
+      <button class="btn" id="btnBackup">Backup JSON</button>
+      <button class="btn btn-danger" id="btnReset">Reset Data</button>
+      <span class="muted">(Reset hanya menghapus data lokal)</span>
+    </div>
+  </section>
+
+</div>
+
+<!-- Libs: Leaflet, SheetJS, togeojson -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/togeojson@0.16.0/dist/togeojson.min.js"></script>
+
+<script>
+// ===== Utilities =====
+const $ = (sel, root=document) => root.querySelector(sel);
+const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
+const now = () => new Date();
+const fmtTS = d => {
+  if(!(d instanceof Date)) d = new Date(d);
+  const pad = n => n.toString().padStart(2,'0');
+  const dd = pad(d.getDate());
+  const mm = pad(d.getMonth()+1);
+  const yyyy = d.getFullYear();
+  const HH = pad(d.getHours());
+  const MM = pad(d.getMinutes());
+  const SS = pad(d.getSeconds());
+  return `${dd}/${mm}/${yyyy} | ${HH}:${MM}:${SS}`; // 24 jam
+};
+const uuid = () => (crypto?.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2)+Date.now());
+
+// ===== Storage (localStorage) =====
+const DB_KEY = 'emdek-app.v1';
+const schema = {
+  settings: { deviceName:'', userName:'', gasUrl:'' },
+  programKerja: [], bpb: [], pemuatan: [], execEmdek: [], execManual: [], qcPaper: [], tracks: [], layers: [],
+  // meta
+  _rev: 1
+};
+function loadDB(){
+  try{ const raw = localStorage.getItem(DB_KEY); if(!raw) return JSON.parse(JSON.stringify(schema));
+    const data = JSON.parse(raw);
+    // migrasi sederhana bila perlu
+    return Object.assign({}, schema, data);
+  }catch(e){ console.error('loadDB', e); return JSON.parse(JSON.stringify(schema)); }
+}
+function saveDB(db){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+let DB = loadDB();
+
+function upsert(arr, obj){
+  const i = arr.findIndex(x=>x.id===obj.id);
+  if(i>=0) arr[i]=obj; else arr.push(obj);
+}
+
+// ===== Navigation =====
+const NAVS = [
+  {id:'dashboard', label:'Dashboard'},
+  {id:'planning', label:'Planning'},
+  {id:'logistics', label:'Logistik'},
+  {id:'exec-emdek', label:'Exec EMDEK'},
+  {id:'exec-manual', label:'Exec Manual'},
+  {id:'qc', label:'QC'},
+  {id:'map', label:'Peta'},
+  {id:'reports', label:'Laporan'},
+  {id:'settings', label:'Pengaturan'}
+];
+function renderNav(){
+  const nav = $('#nav'); nav.innerHTML='';
+  NAVS.forEach(n=>{
+    const b = document.createElement('button');
+    b.className='btn'+(n.id==='dashboard'?' active':'');
+    b.textContent = n.label; b.onclick=()=>showView(n.id, b);
+    nav.appendChild(b);
+  });
+}
+function showView(id, btn){
+  $$('section').forEach(s=>s.classList.add('hidden'));
+  $(`#view-${id}`)?.classList.remove('hidden');
+  $$('#nav .btn').forEach(b=>b.classList.remove('active')); if(btn) btn.classList.add('active');
+  if(id==='dashboard') refreshDashboard();
+  if(id==='planning') { refreshProgram(); fillProgramSelects(); }
+  if(id==='logistics') { fillProgramSelects(); refreshLogistik(); }
+  if(id==='exec-emdek'){ fillProgramSelects(); refreshExecEmdek(); }
+  if(id==='exec-manual'){ fillProgramSelects(); refreshExecManual(); }
+  if(id==='qc'){ fillProgramSelects(); refreshQC(); }
+  if(id==='map'){ refreshLayers(); }
+  if(id==='reports'){ refreshReports(); }
+  if(id==='settings'){ loadSettingsForm(); }
+}
+
+// ===== Program Kerja =====
+$('#btnPlSave').onclick = () => {
+  const obj = {
+    id: uuid(), blok: $('#pl-blok').value.trim(), tanggal: $('#pl-tanggal').value, tipe: $('#pl-tipe').value,
+    dosis: parseFloat($('#pl-dosis').value||0), luas: parseFloat($('#pl-luas').value||0), catatan: $('#pl-note').value.trim(),
+    createdAt: now(), updatedAt: now(), syncStatus:'pending', rev:1
+  };
+  if(!obj.blok || !obj.tanggal){ alert('Blok & tanggal wajib.'); return; }
+  upsert(DB.programKerja, obj); saveDB(DB); refreshProgram(); fillProgramSelects(); toast('Program disimpan.');
+};
+function refreshProgram(){
+  const tbody = $('#tblProgram tbody'); tbody.innerHTML='';
+  DB.programKerja.sort((a,b)=>new Date(b.tanggal)-new Date(a.tanggal)).forEach(p=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${p.blok}</td><td>${fmtTS(new Date(p.tanggal))}</td><td>${p.tipe}</td><td>${p.dosis}</td><td>${p.luas}</td><td>${p.catatan||''}</td><td><span class="badge ${badge(p.syncStatus)}">${p.syncStatus}</span></td>`;
+    tbody.appendChild(tr);
+  });
+}
+function fillProgramSelects(){
+  const opts = DB.programKerja.map(p=>`<option value="${p.id}">${p.blok} – ${fmtTS(p.tanggal)}</option>`).join('');
+  ['lg-program','ex-program','mn-program','qc-program'].forEach(id=>{ $(`#${id}`).innerHTML = `<option value="">Pilih…</option>${opts}`; });
+}
+
+// ===== Logistik =====
+$('#btnLgSave').onclick = () => {
+  const obj = {
+    id: uuid(), programId: $('#lg-program').value, jenis: $('#lg-jenis').value, karung: +($('#lg-karung').value||0), tujuan: $('#lg-tujuan').value,
+    bpb: $('#lg-bpb').value, waktu: $('#lg-date').value ? new Date($('#lg-date').value) : now(), createdAt: now(), updatedAt: now(), syncStatus:'pending', rev:1
+  };
+  if(!obj.programId) return alert('Pilih program.');
+  upsert(DB.bpb, obj); saveDB(DB); refreshLogistik(); toast('Logistik disimpan.');
+};
+function refreshLogistik(){
+  const tbody = $('#tblLogistik tbody'); tbody.innerHTML='';
+  DB.bpb.slice().reverse().forEach(r=>{
+    const p = DB.programKerja.find(x=>x.id===r.programId);
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${p? p.blok: '-'}</td><td>${r.jenis}</td><td>${r.karung}</td><td>${r.tujuan}</td><td>${r.bpb}</td><td>${fmtTS(r.waktu)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// ===== Exec EMDEK =====
+$('#btnExSave').onclick = () => {
+  const obj = {
+    id: uuid(), programId: $('#ex-program').value, loadKg: +($('#ex-load').value||0), rpm: +($('#ex-rpm').value||0), valve: $('#ex-valve').value,
+    note: $('#ex-note').value, waktu: now(), createdAt: now(), updatedAt: now(), syncStatus:'pending', rev:1
+  };
+  if(!obj.programId) return alert('Pilih program.');
+  upsert(DB.execEmdek, obj); saveDB(DB); refreshExecEmdek(); toast('Catatan EMDEK disimpan.');
+};
+function refreshExecEmdek(){
+  const tbody = $('#tblExecEmdek tbody'); tbody.innerHTML='';
+  DB.execEmdek.slice().reverse().forEach(r=>{
+    const p = DB.programKerja.find(x=>x.id===r.programId);
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${p? p.blok: '-'}</td><td>${r.loadKg}</td><td>${r.rpm}</td><td>${r.valve}</td><td>${fmtTS(r.waktu)}</td><td>${r.note||''}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// ===== Exec Manual =====
+$('#btnMnSave').onclick = () => {
+  const obj = {
+    id: uuid(), programId: $('#mn-program').value, tenaga: ($('#mn-tenaga').value||'').split(',').map(s=>s.trim()).filter(Boolean),
+    karung: +($('#mn-karung').value||0), start: $('#mn-start').value? new Date($('#mn-start').value): now(), end: $('#mn-end').value? new Date($('#mn-end').value): now(), note: $('#mn-note').value,
+    createdAt: now(), updatedAt: now(), syncStatus:'pending', rev:1
+  };
+  if(!obj.programId) return alert('Pilih program.');
+  upsert(DB.execManual, obj); saveDB(DB); refreshExecManual(); toast('Catatan manual disimpan.');
+};
+function refreshExecManual(){
+  const tbody = $('#tblExecManual tbody'); tbody.innerHTML='';
+  DB.execManual.slice().reverse().forEach(r=>{
+    const p = DB.programKerja.find(x=>x.id===r.programId);
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${p? p.blok: '-'}</td><td>${r.tenaga.join('; ')}</td><td>${r.karung}</td><td>${fmtTS(r.start)}</td><td>${fmtTS(r.end)}</td><td>${r.note||''}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// ===== QC =====
+$('#btnQcSave').onclick = () => {
+  const obj = {
+    id: uuid(), programId: $('#qc-program').value, label: $('#qc-label').value, berat: +($('#qc-berat').value||0), waktu: now(),
+    createdAt: now(), updatedAt: now(), syncStatus:'pending', rev:1
+  };
+  if(!obj.programId) return alert('Pilih program.');
+  upsert(DB.qcPaper, obj); saveDB(DB); refreshQC(); toast('Paper trap disimpan.');
+};
+function refreshQC(){
+  const tbody = $('#tblQC tbody'); tbody.innerHTML='';
+  DB.qcPaper.slice().reverse().forEach(r=>{
+    const p = DB.programKerja.find(x=>x.id===r.programId);
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${p? p.blok: '-'}</td><td>${r.label}</td><td>${r.berat}</td><td>${fmtTS(r.waktu)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// ===== Dashboard / Reports =====
+function refreshDashboard(){
+  const todayStr = new Date().toISOString().slice(0,10);
+  const progToday = DB.programKerja.filter(p=>p.tanggal===todayStr);
+  const emdekToday = DB.execEmdek.filter(r=>fmtDateISO(r.waktu)===todayStr).length;
+  const manualToday = DB.execManual.filter(r=>fmtDateISO(r.start)===todayStr).length;
+  $('#stat-today').innerHTML = `Program hari ini: <b>${progToday.length}</b> | Catatan EMDEK: <b>${emdekToday}</b> | Catatan Manual: <b>${manualToday}</b>`;
+  updateSyncIndicator();
+}
+function fmtDateISO(d){ const x=new Date(d); return x.toISOString().slice(0,10); }
+
+function refreshReports(){
+  const rows=[
+    ['Program Kerja', DB.programKerja.length],
+    ['Logistik (BPB)', DB.bpb.length],
+    ['Exec EMDEK', DB.execEmdek.length],
+    ['Exec Manual', DB.execManual.length],
+    ['QC Paper Trap', DB.qcPaper.length],
+    ['Tracks', DB.tracks.length],
+    ['Layers', DB.layers.length],
+  ];
+  $('#rep-summary').innerHTML = `Total record: <b>${rows.reduce((a,b)=>a+b[1],0)}</b>`;
+  const tb = $('#tblReport tbody'); tb.innerHTML='';
+  rows.forEach(r=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${r[0]}</td><td>${r[1]}</td>`; tb.appendChild(tr); });
+}
+
+// ===== Toast =====
+function toast(msg){ console.log(msg); }
+function badge(st){ return st==='synced'?'b-ok':(st==='error'?'b-err':'b-pending'); }
+function updateSyncIndicator(){
+  const pend = [ ...DB.programKerja, ...DB.bpb, ...DB.execEmdek, ...DB.execManual, ...DB.qcPaper, ...DB.tracks ].filter(x=>x.syncStatus!=='synced');
+  const el = $('#syncIndicator');
+  if(pend.length===0){ el.textContent='Synced'; el.className='badge b-ok'; }
+  else { el.textContent=`${pend.length} pending`; el.className='badge b-pending'; }
+}
+
+// ===== Settings & Backup =====
+function loadSettingsForm(){
+  $('#st-device').value = DB.settings.deviceName||'';
+  $('#st-user').value = DB.settings.userName||'';
+  $('#st-gas').value = DB.settings.gasUrl||'';
+}
+$('#btnSaveSettings').onclick = () => {
+  DB.settings.deviceName = $('#st-device').value.trim();
+  DB.settings.userName = $('#st-user').value.trim();
+  DB.settings.gasUrl = $('#st-gas').value.trim();
+  saveDB(DB); toast('Pengaturan disimpan.');
+};
+$('#btnBackup').onclick = () => {
+  const blob = new Blob([JSON.stringify(DB,null,2)], {type:'application/json'});
+  const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='emdek-backup.json'; a.click();
+};
+$('#btnReset').onclick = () => {
+  if(!confirm('Hapus semua data lokal?')) return;
+  localStorage.removeItem(DB_KEY); DB = loadDB(); saveDB(DB); location.reload();
+};
+
+// ===== Export XLSX =====
+$('#btnExportXlsx').onclick = () => {
+  const wb = XLSX.utils.book_new();
+  const addSheet = (name, rows, headers) => {
+    const aoa = [headers, ...rows];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    // set nowrap & enable scroll horizontally is handled by viewer; in file, we keep as text
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  };
+  const ts = x => fmtTS(x);
+
+  addSheet('ProgramKerja', DB.programKerja.map(p=>[
+    p.id, p.blok, p.tanggal, p.tipe, p.dosis, p.luas, p.catatan||'', ts(p.createdAt), ts(p.updatedAt), p.syncStatus, p.rev
+  ]), ['ID','Blok','Tanggal','Tipe','Dosis','Luas','Catatan','CreatedAt','UpdatedAt','Sync','Rev']);
+
+  addSheet('BPB', DB.bpb.map(r=>[
+    r.id, r.programId, r.jenis, r.karung, r.tujuan, r.bpb, ts(r.waktu), ts(r.createdAt), ts(r.updatedAt), r.syncStatus, r.rev
+  ]), ['ID','ProgramID','Jenis','Karung','Tujuan','NoBPB','Waktu','CreatedAt','UpdatedAt','Sync','Rev']);
+
+  addSheet('Exec_EMDEK', DB.execEmdek.map(r=>[
+    r.id, r.programId, r.loadKg, r.rpm, r.valve, r.note||'', ts(r.waktu), ts(r.createdAt), ts(r.updatedAt), r.syncStatus, r.rev
+  ]), ['ID','ProgramID','LoadKg','RPM','Valve','Catatan','Waktu','CreatedAt','UpdatedAt','Sync','Rev']);
+
+  addSheet('Exec_Manual', DB.execManual.map(r=>[
+    r.id, r.programId, r.tenaga.join('; '), r.karung, ts(r.start), ts(r.end), r.note||'', ts(r.createdAt), ts(r.updatedAt), r.syncStatus, r.rev
+  ]), ['ID','ProgramID','Tenaga','Karung','Mulai','Selesai','Catatan','CreatedAt','UpdatedAt','Sync','Rev']);
+
+  addSheet('QC_PaperTrap', DB.qcPaper.map(r=>[
+    r.id, r.programId, r.label, r.berat, ts(r.waktu), ts(r.createdAt), ts(r.updatedAt), r.syncStatus, r.rev
+  ]), ['ID','ProgramID','Label','Berat(g)','Waktu','CreatedAt','UpdatedAt','Sync','Rev']);
+
+  addSheet('Tracks', DB.tracks.map(t=>[
+    t.id, t.programId, t.tipe, t.distKm, t.durasiMenit, ts(t.startTime), ts(t.endTime), JSON.stringify(t.geojson), t.accuracyAvg, ts(t.createdAt), ts(t.updatedAt), t.syncStatus, t.rev
+  ]), ['ID','ProgramID','Tipe','Jarak(km)','Durasi(mnt)','Start','End','GeoJSON','AccuracyAvg','CreatedAt','UpdatedAt','Sync','Rev']);
+
+  addSheet('Layers', DB.layers.map(l=>[
+    l.id, l.nama, l.tipe, ts(l.createdAt), ts(l.updatedAt)
+  ]), ['ID','Nama','Tipe','CreatedAt','UpdatedAt']);
+
+  XLSX.writeFile(wb, `EMDEK_Report_${new Date().toISOString().slice(0,10)}.xlsx`);
+};
+
+// ===== Sync to Google Sheets (GAS Web App) =====
+$('#btnSync').onclick = async () => {
+  const url = DB.settings.gasUrl?.trim(); if(!url){ alert('Isi GAS Web App URL di Pengaturan.'); return; }
+  const tables = ['programKerja','bpb','execEmdek','execManual','qcPaper','tracks'];
+  let pending = [];
+  tables.forEach(t=> DB[t].forEach(r=>{ if(r.syncStatus!=='synced') pending.push({table:t, record:r}); }));
+  if(pending.length===0){ toast('Tidak ada data untuk sync.'); updateSyncIndicator(); return; }
+  const payload = pending.map(x=>({ table:x.table, data: serializeRecord(x.table, x.record) }));
+  try{
+    const res = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ op:'batchUpsert', items: payload })});
+    const js = await res.json();
+    if(js.status==='ok'){
+      // Mark as synced by id returned, assume items: [{table,id,status}]
+      (js.items||[]).forEach(it=>{
+        const arr = DB[it.table]; if(!arr) return;
+        const rec = arr.find(r=>r.id===it.id); if(rec){ rec.syncStatus='synced'; rec.updatedAt=now(); rec.rev=(rec.rev||1)+1; }
+      });
+      saveDB(DB); updateSyncIndicator(); toast('Sync selesai.');
+    }else{ alert('Sync gagal: '+(js.message||'unknown')); }
+  }catch(e){ console.error(e); alert('Sync error. Coba lagi.'); }
+};
+function serializeRecord(table, r){
+  // Convert Date to ISO string for transport
+  const j = JSON.parse(JSON.stringify(r));
+  ['createdAt','updatedAt','waktu','start','end','startTime','endTime'].forEach(k=>{ if(j[k]) j[k] = new Date(j[k]).toISOString(); });
+  return j;
+}
+
+// ===== Leaflet Map, Tracking & Placemark =====
+let map, trackLayer, layersGroup; let watchId=null; let currentCoords=[]; let isPlacemarking=false;
+function initMap(){
+  map = L.map('map');
+  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'©OSM'}).addTo(map);
+  trackLayer = L.layerGroup().addTo(map);
+  layersGroup = L.layerGroup().addTo(map);
+  map.setView([0.5, 101.5], 12);
+  map.on('click', (e)=>{
+    if(!isPlacemarking) return;
+    const label = prompt('Label placemark:'); if(!label){ isPlacemarking=false; return; }
+    const pm = { id:uuid(), label, tipe:'custom', geometry:{type:'Point', coordinates:[e.latlng.lng, e.latlng.lat]}, props:{}, createdAt: now(), updatedAt: now() };
+    upsert(DB.layers, { id:pm.id, nama:label, tipe:'Placemark', createdAt: now(), updatedAt: now(), feature: pm });
+    saveDB(DB); refreshLayers(); L.marker(e.latlng).addTo(layersGroup).bindPopup(label);
+    isPlacemarking=false; toast('Placemark ditambahkan.');
+  });
+}
+$('#btnAddPlacemark').onclick = ()=>{ isPlacemarking = true; alert('Klik lokasi pada peta untuk membuat placemark.'); };
+
+$('#btnStartTrack').onclick = async () => {
+  if(!navigator.geolocation){ return alert('Geolocation tidak tersedia.'); }
+  currentCoords=[]; if(watchId) navigator.geolocation.clearWatch(watchId);
+  const opts = { enableHighAccuracy:true, maximumAge:0, timeout:10000 };
+  const startAt = now();
+  let accSum=0, accCount=0; let poly=null; trackLayer.clearLayers();
+  watchId = navigator.geolocation.watchPosition(pos=>{
+    const {latitude, longitude, accuracy} = pos.coords; accSum+=accuracy; accCount++;
+    currentCoords.push([longitude, latitude]);
+    const latlngs = currentCoords.map(c=>[c[1], c[0]]);
+    if(!poly){ poly = L.polyline(latlngs).addTo(trackLayer); map.fitBounds(poly.getBounds(), {maxZoom:17}); }
+    else { poly.setLatLngs(latlngs); }
+  }, err=>{ console.warn(err); alert('Gagal mendapatkan lokasi.'); }, opts);
+  $('#btnStartTrack').dataset.started = startAt.toISOString();
+  toast('Tracking dimulai.');
+};
+$('#btnStopTrack').onclick = () => {
+  if(watchId){ navigator.geolocation.clearWatch(watchId); watchId=null; }
+  const startIso = $('#btnStartTrack').dataset.started; if(!startIso) return;
+  const startTime = new Date(startIso); const endTime = now();
+  if(currentCoords.length<2){ alert('Jalur terlalu pendek.'); return; }
+  const distKm = polylineDistance(currentCoords);
+  const accAvg = 0; // sederhana
+  const tr = { id:uuid(), programId: (DB.programKerja[0]?.id||''), tipe:'EMDEK', geojson: { type:'Feature', geometry:{ type:'LineString', coordinates: currentCoords }, properties:{} }, accuracyAvg:accAvg, distKm: +distKm.toFixed(3), durasiMenit: Math.round((endTime-startTime)/60000), startTime, endTime, createdAt: now(), updatedAt: now(), syncStatus:'pending', rev:1 };
+  upsert(DB.tracks, tr); saveDB(DB); updateSyncIndicator(); toast('Track disimpan.');
+  $('#btnStartTrack').dataset.started='';
+};
+function polylineDistance(coords){ // haversine total
+  const R=6371; let d=0; for(let i=1;i<coords.length;i++){
+    const [lon1,lat1]=coords[i-1], [lon2,lat2]=coords[i];
+    const toRad=x=>x*Math.PI/180;
+    const dLat=toRad(lat2-lat1), dLon=toRad(lon2-lon1);
+    const a=Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+    d+=2*R*Math.asin(Math.sqrt(a));
+  } return d;
+}
+
+// ===== Layers Upload =====
+let uploadedGeo = null;
+$('#btnLoadMap').onclick = () => {
+  const f = $('#fileMap').files[0]; if(!f) return alert('Pilih file peta.');
+  const fr = new FileReader();
+  fr.onload = () => {
+    try{
+      let gj=null;
+      if(f.name.endsWith('.kml')){
+        const xml = new DOMParser().parseFromString(fr.result, 'text/xml');
+        gj = toGeoJSON.kml(xml);
+      }else{ gj = JSON.parse(fr.result); }
+      const layer = L.geoJSON(gj).addTo(layersGroup);
+      map.fitBounds(layer.getBounds());
+      const id = uuid();
+      upsert(DB.layers, {id, nama:f.name, tipe: f.name.endsWith('.kml')?'KML':'GeoJSON', geojson: gj, createdAt: now(), updatedAt: now()});
+      saveDB(DB); refreshLayers(); toast('Layer ditambahkan.');
+    }catch(e){ console.error(e); alert('Gagal memuat peta. Pastikan format benar.'); }
+  };
+  if(f.name.endsWith('.kml')) fr.readAsText(f); else fr.readAsText(f);
+};
+function refreshLayers(){
+  const tb=$('#tblLayers tbody'); tb.innerHTML=''; layersGroup.clearLayers();
+  DB.layers.forEach(l=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${l.nama||l.label||'(untitled)'}</td><td>${l.tipe}</td><td>${fmtTS(l.createdAt)}</td><td><button class='btn btn-danger' data-id='${l.id}'>Hapus</button></td>`;
+    tb.appendChild(tr);
+    if(l.geojson){ L.geoJSON(l.geojson).addTo(layersGroup); }
+    if(l.feature && l.feature.geometry && l.feature.geometry.type==='Point'){
+      const [lng,lat]=l.feature.geometry.coordinates; L.marker([lat,lng]).addTo(layersGroup).bindPopup(l.nama||l.feature.label||'');
+    }
+  });
+  tb.querySelectorAll('button[data-id]').forEach(b=> b.onclick = ()=>{
+    const id=b.dataset.id; DB.layers = DB.layers.filter(x=>x.id!==id); saveDB(DB); refreshLayers();
+  });
+}
+
+// ===== Init =====
+function init(){ renderNav(); initMap(); refreshDashboard(); }
+window.addEventListener('load', init);
+
+</script>
+</body>
+</html>
